@@ -1,0 +1,57 @@
+name: Unpack uploaded archive
+
+on:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/unpack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract archive into repo root
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No .zip in repo root — nothing to do."
+            exit 0
+          fi
+          for z in *.zip; do
+            echo "== Extracting $z"
+            rm -rf .extract
+            mkdir .extract
+            unzip -o -q "$z" -d .extract || { echo "::error::unzip failed for $z"; exit 1; }
+            entries=(.extract/*)
+            if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
+              echo "Flattening ${entries[0]}"
+              shopt -s dotglob
+              mv "${entries[0]}"/* .extract/
+              shopt -u dotglob
+              rmdir "${entries[0]}" 2>/dev/null || true
+            fi
+            cp -a .extract/. .
+            rm -rf .extract
+            rm -f "$z"
+          done
+          echo "Unpacked."
+
+      - name: Commit unpacked files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+          else
+            git commit -m "Unpack uploaded archive"
+            git push
+          fi
